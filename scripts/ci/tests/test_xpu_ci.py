@@ -1549,6 +1549,9 @@ class ShellLifecycleTest(unittest.TestCase):
             self.assertIn("verify_xpu_ci.py preflight /output", docker_args)
             self.assertNotIn("dst=/bundle", docker_args)
             self.assertNotIn("dst=/source", docker_args)
+            self.assertNotIn("seccomp=", docker_args)
+            self.assertFalse((run_directory / "output" / "seccomp.json").exists())
+            self.assertIn("no-new-privileges", docker_args)
             self.assertFalse((run_directory / "docker.model.arguments").exists())
             self.assertTrue((run_directory / "removed").exists())
 

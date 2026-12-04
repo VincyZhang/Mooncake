@@ -103,7 +103,7 @@ run_model_tests() {
 
 run() {
     local mode=$1 source_directory control_directory
-    local mounts=() container_timeout=5m
+    local mounts=() seccomp_args=() container_timeout=5m
     if [ "$mode" = run ]; then
         [ "$(git -C xpu-tested-source rev-parse HEAD)" = "$CHECKOUT_SHA" ] || \
             fail "Checked out source differs from requested SHA"
@@ -137,7 +137,10 @@ run() {
             || fail "Not a GPU render character device: $device"
         device_args+=(--device "$device" --group-add "$(stat -c %g "$device")")
     done
-    python3 "$control_directory/e2e/python/verify_xpu_ci.py" seccomp "$run_directory/output/seccomp.json"
+    if [ "$mode" = run ]; then
+        python3 "$control_directory/e2e/python/verify_xpu_ci.py" seccomp "$run_directory/output/seccomp.json"
+        seccomp_args=(--security-opt "seccomp=$run_directory/output/seccomp.json")
+    fi
 
     container_id=
     trap cleanup EXIT
@@ -150,7 +153,7 @@ run() {
         --label "mooncake.xpu.run=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
         --user "$(id -u):$(id -g)" --cap-drop ALL \
         --security-opt no-new-privileges \
-        --security-opt "seccomp=$run_directory/output/seccomp.json" \
+        "${seccomp_args[@]}" \
         --network none --ipc private --shm-size 2g \
         --pids-limit 2048 --ulimit core=0 \
         "${device_args[@]}" \
