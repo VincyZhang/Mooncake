@@ -10,29 +10,15 @@ concurrency:
   group: nightly-${{ github.ref_name }}
   cancel-in-progress: true
 
-env:
-  SCCACHE_GHA_ENABLED: "true"
-
 jobs:
-  version-stamp:
-    runs-on: ubuntu-22.04
-    outputs:
-      nightly_version: ${{ steps.version.outputs.nightly_version }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Compute nightly version
-        id: version
-        run: |
-          BASE_VERSION=$(grep -Po '(?<=^version = ")[^"]+' mooncake-wheel/pyproject.toml)
-          # Strip .postN suffix if present, then bump patch for forward-looking version
-          CLEAN_VERSION=$(echo "$BASE_VERSION" | sed 's/\.post[0-9]*$//')
-          MAJOR=$(echo "$CLEAN_VERSION" | cut -d. -f1)
-          MINOR=$(echo "$CLEAN_VERSION" | cut -d. -f2)
-          PATCH=$(echo "$CLEAN_VERSION" | cut -d. -f3)
-          NEXT_PATCH=$((PATCH + 1))
-          NIGHTLY_VERSION="${MAJOR}.${MINOR}.${NEXT_PATCH}.dev$(date -u +%Y%m%d)"
-          echo "nightly_version=$NIGHTLY_VERSION" >> "$GITHUB_OUTPUT"
-          echo "Nightly version: $NIGHTLY_VERSION"
+  xpu-device-check:
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/integration-test-xpu.yml
+    with:
+      checkout_sha: ${{ github.sha }}
+      device_only: true
 
   #   build-wheels:
   #     needs: version-stamp
@@ -112,13 +98,6 @@ jobs:
   #     with:
   #       version_override: ${{ needs.version-stamp.outputs.nightly_version }}
 
-  # Stage 1 is host-only and artifact-only: no GPU reservation or publication.
-  build-wheel-xpu:
-    needs: version-stamp
-    uses: ./.github/workflows/ci_xpu.yml
-    with:
-      version_override: ${{ needs.version-stamp.outputs.nightly_version }}
-
   #   rocm-integration-test:
   #     needs: [version-stamp, build-wheel-rocm]
   #     if: ${{ needs.version-stamp.outputs.run_rocm_integration == 'true' }}
@@ -126,20 +105,6 @@ jobs:
   #     with:
   #       checkout_ref: ${{ github.sha }}
   #     secrets: inherit
-
-  xpu-integration-test:
-    needs: build-wheel-xpu
-    permissions:
-      contents: read
-      actions: read
-    uses: ./.github/workflows/integration-test-xpu.yml
-    with:
-      checkout_sha: ${{ github.sha }}
-      source_sha: ${{ needs.build-wheel-xpu.outputs.source_sha }}
-      artifact_id: ${{ needs.build-wheel-xpu.outputs.artifact_id }}
-      artifact_digest: ${{ needs.build-wheel-xpu.outputs.artifact_digest }}
-      artifact_attempt: ${{ needs.build-wheel-xpu.outputs.artifact_attempt }}
-      run_model_tests: true
 
   #   build-musa:
   #     runs-on: ubuntu-22.04

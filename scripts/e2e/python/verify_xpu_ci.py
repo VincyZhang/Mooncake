@@ -472,11 +472,22 @@ def preflight(output: Path) -> None:
     require(
         available and count == 2, f"Exactly two XPU devices required; found {count}"
     )
-    for index, props in enumerate(properties):
-        require("B60" in props.name, f"Expected B60, found {props.name}")
-        tensor = torch.arange(64, device=f"xpu:{index}")
-        require(int((tensor + 1).sum().cpu()) == 2080, "XPU execution failed")
-        torch.xpu.synchronize(index)
+    for device in devices:
+        index = device["index"]
+        name = device["name"]
+        print(f"Checking xpu:{index} ({name})", flush=True)
+        try:
+            require("B60" in name, f"Expected B60, found {name}")
+            tensor = torch.arange(64, device=f"xpu:{index}")
+            require(int((tensor + 1).sum().cpu()) == 2080, "Unexpected XPU result")
+            torch.xpu.synchronize(index)
+        except RuntimeError as error:
+            device["error"] = str(error)
+            print(f"FAIL xpu:{index}: {error}", flush=True)
+        else:
+            print(f"PASS xpu:{index}", flush=True)
+        (output / "devices.json").write_text(json.dumps(inventory, indent=2))
+    require(not any("error" in device for device in devices), "XPU execution failed")
     status = Path("/proc/self/status").read_text()
     match = re.search(r"^CapEff:\s+([0-9a-f]+)$", status, re.MULTILINE)
     if match is None:
@@ -716,6 +727,8 @@ def cli() -> None:
         unpack(Path(directory), sha, artifact_id, checksum)
     elif mode == "run":
         run(*(Path(arg) for arg in args))
+    elif mode == "preflight":
+        preflight(Path(args[0]))
     elif mode == "suite":
         suite(*(Path(arg) for arg in args))
     elif mode == "store":

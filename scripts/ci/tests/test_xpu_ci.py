@@ -327,8 +327,28 @@ class WorkflowTest(unittest.TestCase):
         nightly = yaml.safe_load((ROOT / ".github/workflows/nightly.yml").read_text())[
             "jobs"
         ]
-        self.assertIn("build-wheel-xpu", nightly["nightly-gate"]["needs"])
-        self.assertNotIn("build-wheel-xpu", nightly["publish-testpypi"]["needs"])
+        self.assertEqual(set(nightly), {"xpu-device-check"})
+        job = nightly["xpu-device-check"]
+        self.assertNotIn("needs", job)
+        self.assertEqual(job["uses"], "./.github/workflows/integration-test-xpu.yml")
+        self.assertEqual(
+            job["with"], {"checkout_sha": "${{ github.sha }}", "device_only": True}
+        )
+        steps = {
+            step.get("name"): step for step in INTEGRATION["jobs"]["core"]["steps"]
+        }
+        for name in (
+            "Download exact build artifact",
+            "Check out test source",
+            "Execute isolated two-B60 core",
+        ):
+            self.assertEqual(steps[name]["if"], "${{ !inputs.device_only }}")
+        device_step = steps["Verify two B60 devices without a wheel"]
+        self.assertEqual(device_step["if"], "${{ inputs.device_only }}")
+        self.assertEqual(
+            device_step["run"].strip(),
+            "bash xpu-control/scripts/xpu/run_core.sh device",
+        )
 
     def test_uses_container_and_shared_wheel_builder(self):
         job = WORKFLOW["jobs"]["build-wheel-xpu"]
@@ -424,7 +444,7 @@ echo dependency > xpu-ci-output/python-deps/dependency.whl
         hardware_event = INTEGRATION.get("on", INTEGRATION.get(True))
         self.assertEqual(
             hardware_event["workflow_call"]["inputs"]["artifact_attempt"],
-            {"type": "string", "required": True},
+            {"type": "string"},
         )
         download = next(
             step
@@ -1508,6 +1528,29 @@ class ShellLifecycleTest(unittest.TestCase):
                 "python3 /control/e2e/python/verify_xpu_ci.py run /bundle /source /output",
                 "\n".join(args),
             )
+
+    def test_device_mode_needs_no_source_or_wheel(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            environment = self.prepare_host(root)
+            (root / "xpu-tested-source").rmdir()
+            run_directory = Path(environment["RUN_DIRECTORY"])
+            result = subprocess.run(
+                ["bash", str(CORE_SCRIPT), "device"],
+                cwd=root,
+                env={**environment, "RUN_MODEL_TESTS": "true"},
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            docker_args = (run_directory / "docker.arguments").read_text()
+            self.assertIn("XPU_CORE_MODE=device", docker_args)
+            self.assertIn("verify_xpu_ci.py preflight /output", docker_args)
+            self.assertNotIn("dst=/bundle", docker_args)
+            self.assertNotIn("dst=/source", docker_args)
+            self.assertFalse((run_directory / "docker.model.arguments").exists())
+            self.assertTrue((run_directory / "removed").exists())
 
     def test_pinned_images_and_model_hub_cache(self):
         for image_cache in ("warm", "cold"):

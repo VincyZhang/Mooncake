@@ -102,10 +102,18 @@ run_model_tests() {
 }
 
 run() {
-    [ "$(git -C xpu-tested-source rev-parse HEAD)" = "$CHECKOUT_SHA" ] || \
-        fail "Checked out source differs from requested SHA"
-    local source_directory control_directory
-    source_directory=$(realpath "$GITHUB_WORKSPACE/xpu-tested-source")
+    local mode=$1 source_directory control_directory
+    local mounts=() container_timeout=5m
+    if [ "$mode" = run ]; then
+        [ "$(git -C xpu-tested-source rev-parse HEAD)" = "$CHECKOUT_SHA" ] || \
+            fail "Checked out source differs from requested SHA"
+        source_directory=$(realpath "$GITHUB_WORKSPACE/xpu-tested-source")
+        mounts=(
+            --mount "type=bind,src=$run_directory/bundle,dst=/bundle,readonly"
+            --mount "type=bind,src=$source_directory,dst=/source,readonly"
+        )
+        container_timeout=70m
+    fi
     control_directory=$(realpath "$(dirname "${BASH_SOURCE[0]}")/..")
     exec > >(tee "$run_directory/output/runner.log") 2>&1
 
@@ -146,8 +154,7 @@ run() {
         --network none --ipc private --shm-size 2g \
         --pids-limit 2048 --ulimit core=0 \
         "${device_args[@]}" \
-        --mount "type=bind,src=$run_directory/bundle,dst=/bundle,readonly" \
-        --mount "type=bind,src=$source_directory,dst=/source,readonly" \
+        "${mounts[@]}" \
         --mount "type=bind,src=$control_directory,dst=/control,readonly" \
         --mount "type=bind,src=$run_directory/output,dst=/output" \
         --env "ZE_AFFINITY_MASK=$ZE_AFFINITY_MASK" \
@@ -160,6 +167,7 @@ run() {
         --env CCL_KVS_IFACE=lo --env GLOO_SOCKET_IFNAME=lo \
         --env PYTHONOPTIMIZE=0 --env PYTHONDONTWRITEBYTECODE=1 \
         --env TEST_TMPDIR=/output \
+        --env "XPU_CORE_MODE=$mode" \
         --env "XPU_SOURCE_SHA=$CHECKOUT_SHA" --env "XPU_IMAGE=$XPU_IMAGE" \
         --env HOME=/tmp/home --workdir /tmp \
         --entrypoint /bin/bash "$XPU_IMAGE" -c '
@@ -194,10 +202,16 @@ run() {
                     }
                     trap finish EXIT
           mkdir -p "$HOME"
-          python3 /control/e2e/python/verify_xpu_ci.py run /bundle /source /output
-        ')
-    timeout --signal=TERM --kill-after=30s 70m docker start --attach "$container_id"
-    run_model_tests
+                    if [ "${XPU_CORE_MODE:-run}" = device ]; then
+                            python3 /control/e2e/python/verify_xpu_ci.py preflight /output
+                    else
+                            python3 /control/e2e/python/verify_xpu_ci.py run /bundle /source /output
+                    fi
+                ')
+        timeout --signal=TERM --kill-after=30s "$container_timeout" docker start --attach "$container_id"
+        if [ "$mode" = run ]; then
+                run_model_tests
+        fi
 }
 
 recheck_cleanup() {
@@ -215,12 +229,12 @@ recheck_cleanup() {
 }
 
 case "${1:-}" in
-    run|cleanup) ;;
-    *) fail "Usage: $0 {run|cleanup}" ;;
+    run|device|cleanup) ;;
+    *) fail "Usage: $0 {run|device|cleanup}" ;;
 esac
 run_directory=$(realpath "$RUN_DIRECTORY")
 mkdir -p "$run_directory/output"
 case "$1" in
-    run) run ;;
+    run|device) run "$1" ;;
     cleanup) recheck_cleanup ;;
 esac
