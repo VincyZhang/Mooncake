@@ -76,6 +76,8 @@ class XpuPlatformTest : public ::testing::Test {
         }
     }
 
+    void checkInteriorPointerCopy();
+
     std::shared_ptr<XpuPlatform> platform_;
     int device_count_ = 0;
 };
@@ -150,6 +152,37 @@ TEST_F(XpuPlatformTest, DeviceAllocCopyFreeRoundTrip) {
     // still reports it as device), so that is deliberately not asserted.
 }
 
+void XpuPlatformTest::checkInteriorPointerCopy() {
+    const size_t kSize = 8192;
+    MemoryOptions options;
+    options.location = "xpu:0";
+
+    void *dev = nullptr;
+    ASSERT_TRUE(platform_->allocate(&dev, kSize, options).ok());
+    const std::shared_ptr<void> allocation(dev, [this](void *ptr) {
+        EXPECT_TRUE(platform_->free(ptr, kSize).ok());
+    });
+    auto *bytes = static_cast<uint8_t *>(dev);
+
+    EXPECT_EQ(platform_->getMemoryType(bytes + 4096), MTYPE_XPU);
+    auto locs = platform_->getLocation(bytes + 4096, kSize - 4096);
+    ASSERT_EQ(locs.size(), 1u);
+    EXPECT_EQ(locs[0].location, "xpu:0");
+
+    std::vector<uint8_t> src(4096), dst(4096, 0);
+    for (size_t i = 0; i < src.size(); ++i)
+        src[i] = static_cast<uint8_t>(i * 13 + 5);
+    auto h2d = platform_->copy(bytes + 4096, src.data(), src.size());
+    ASSERT_TRUE(h2d.ok()) << "H2D: " << h2d;
+    auto d2h = platform_->copy(dst.data(), bytes + 4096, dst.size());
+    ASSERT_TRUE(d2h.ok()) << "D2H: " << d2h;
+    EXPECT_EQ(src, dst);
+}
+
+TEST_F(XpuPlatformTest, InteriorPointerCopyBeforeConcurrentCopies) {
+    checkInteriorPointerCopy();
+}
+
 // Host<->device copies from many threads at once on one device. Every copy
 // draws an in-order queue from the device's idle pool and returns it
 // afterwards. Each thread writes its own slice of one allocation, then reads
@@ -220,6 +253,10 @@ TEST_F(XpuPlatformTest, ConcurrentHostDeviceCopiesKeepTheirData) {
     EXPECT_TRUE(freed.ok()) << freed;
 }
 
+TEST_F(XpuPlatformTest, InteriorPointerClassifiesAsXpu) {
+    checkInteriorPointerCopy();
+}
+
 TEST_F(XpuPlatformTest, HostPointerClassifiesAsCpu) {
     int host_value = 0;
     EXPECT_EQ(platform_->getMemoryType(&host_value), MTYPE_CPU);
@@ -275,33 +312,6 @@ TEST_F(XpuPlatformTest, ForeignUsmClassifiesAsXpuAndCopies) {
     sycl::free(host_usm, ctx);
 
     sycl::free(dev, ctx);
-}
-
-// Interior addresses (chunked staging hands the backend base + offset) must
-// classify as device memory, or transfers larger than one chunk corrupt.
-TEST_F(XpuPlatformTest, InteriorPointerClassifiesAsXpu) {
-    const size_t kSize = 8192;
-    MemoryOptions options;
-    options.location = "xpu:0";
-
-    void *dev = nullptr;
-    ASSERT_TRUE(platform_->allocate(&dev, kSize, options).ok());
-    auto *bytes = static_cast<uint8_t *>(dev);
-
-    EXPECT_EQ(platform_->getMemoryType(bytes + 4096), MTYPE_XPU);
-    auto locs = platform_->getLocation(bytes + 4096, kSize - 4096);
-    ASSERT_EQ(locs.size(), 1u);
-    EXPECT_EQ(locs[0].location, "xpu:0");
-
-    // Interior-offset staging copy must round-trip correctly.
-    std::vector<uint8_t> src(4096), dst(4096, 0);
-    for (size_t i = 0; i < src.size(); ++i)
-        src[i] = static_cast<uint8_t>(i * 13 + 5);
-    ASSERT_TRUE(platform_->copy(bytes + 4096, src.data(), 4096).ok());
-    ASSERT_TRUE(platform_->copy(dst.data(), bytes + 4096, 4096).ok());
-    EXPECT_EQ(std::memcmp(src.data(), dst.data(), 4096), 0);
-
-    EXPECT_TRUE(platform_->free(dev, kSize).ok());
 }
 
 // A bare "xpu" location (no ordinal) must allocate on device 0, not fall

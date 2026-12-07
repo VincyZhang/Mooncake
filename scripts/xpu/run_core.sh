@@ -4,12 +4,17 @@ set -euo pipefail
 fail() { echo "::error::$*" >&2; exit 1; }
 
 cleanup_container() {
-    local status=0
+    local status=0 keep=${1:-false}
     docker stop --time 10 "$container_id" || status=1
     docker inspect "$container_id" > "$run_directory/output/container-final.json" || status=1
     if [ "$(docker inspect --format '{{.State.Running}}' "$container_id")" != false ]; then
         echo "Container processes were not released" >&2
         status=1
+    fi
+    if [ "$keep" = true ] && [ "$status" -eq 0 ]; then
+        printf '%s\n' "$container_id" > "$run_directory/output/retained-container.log" || return 1
+        printf 'Retained stopped container %s; output: %s/output\n' "$container_id" "$run_directory"
+        return 0
     fi
     docker rm "$container_id" || status=1
     docker info >/dev/null || status=1
@@ -24,7 +29,7 @@ cleanup() {
     local status=$? cleanup_status=0
     trap - EXIT INT TERM
     if [ -n "$container_id" ]; then
-        cleanup_container || cleanup_status=1
+        cleanup_container "$retain_container" || cleanup_status=1
     fi
     printf '{"cleanup_status":%d,"suite_status":%d}\n' "$cleanup_status" "$status" \
         > "$run_directory/output/cleanup.json"
@@ -231,13 +236,19 @@ recheck_cleanup() {
     echo '{"cleanup_recheck":"passed"}' > "$run_directory/output/cleanup-recheck.json"
 }
 
+retain_container=false
 case "${1:-}" in
     run|device|cleanup) ;;
-    *) fail "Usage: $0 {run|device|cleanup}" ;;
+    run-retained)
+        [ "${GITHUB_ACTIONS:-}" != true ] || fail "Container retention is for manual local diagnostics only"
+        retain_container=true
+        ;;
+    *) fail "Usage: $0 {run|run-retained|device|cleanup}" ;;
 esac
 run_directory=$(realpath "$RUN_DIRECTORY")
 mkdir -p "$run_directory/output"
 case "$1" in
     run|device) run "$1" ;;
+    run-retained) run run ;;
     cleanup) recheck_cleanup ;;
 esac

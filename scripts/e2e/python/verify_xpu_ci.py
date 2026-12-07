@@ -311,7 +311,8 @@ PLATFORM = case_names(
     "XpuPlatformTest",
     """TypeString ProbeRegistersOneMemEntryPerDevice ProbeDoesNotDuplicateGpusAcrossAdapters
     DeviceAllocCopyFreeRoundTrip HostPointerClassifiesAsCpu ForeignUsmClassifiesAsXpuAndCopies
-    InteriorPointerClassifiesAsXpu BareXpuLocationAllocatesDeviceZero MalformedXpuOrdinalIsRejected
+    InteriorPointerCopyBeforeConcurrentCopies InteriorPointerClassifiesAsXpu
+    BareXpuLocationAllocatesDeviceZero MalformedXpuOrdinalIsRejected
     HostPointerIsNotExportable DeviceAllocationExportsAsDmabuf SeparateAllocationsExportDistinctDmabufs
     DeviceToDeviceCopyOnSameDevice DeviceToDeviceCopyAcrossDevices CopyRejectsRangePastAllocationEnd
     IpcImportOnSameDevice IpcImportOnPeerDevice HostPointerIsNotIpcExportable ImportRejectsBadArguments

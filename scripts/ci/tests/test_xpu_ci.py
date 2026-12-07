@@ -1129,11 +1129,24 @@ class ReportTest(unittest.TestCase):
                 else:
                     declared.add(f"{suite}.{name}")
             self.assertEqual(names, declared, filename)
+        platform_cases = re.findall(
+            r"TEST_F\(XpuPlatformTest,\s*(\w+)\)",
+            (tent / "xpu_platform_test.cpp").read_text(),
+        )
+        before = platform_cases.index("InteriorPointerCopyBeforeConcurrentCopies")
+        self.assertEqual(
+            platform_cases[before : before + 3],
+            [
+                "InteriorPointerCopyBeforeConcurrentCopies",
+                "ConcurrentHostDeviceCopiesKeepTheirData",
+                "InteriorPointerClassifiesAsXpu",
+            ],
+        )
         self.assertEqual(len(VERIFY.ENGINE), 124)
         self.assertEqual(len(VERIFY.IPC), 10)
         self.assertEqual(len(VERIFY.INAPPLICABLE), 10)
         self.assertEqual(
-            sum(len(selected) for _, selected in VERIFY.SUITES.values()), 155
+            sum(len(selected) for _, selected in VERIFY.SUITES.values()), 156
         )
         selected_engine = VERIFY.SUITES["tent_xpu_engine_test"][1]
         self.assertFalse(selected_engine & VERIFY.RDMA)
@@ -1860,6 +1873,42 @@ esac
                         report["cleanup_status"] == 0, cleanup_failure == "no"
                     )
                     self.assertEqual(report["suite_status"], suite_status)
+
+    def test_retained_run_stops_without_removing_container_only_outside_ci(self):
+        for github_actions in ("true", "false"):
+            with self.subTest(github_actions=github_actions):
+                with tempfile.TemporaryDirectory() as temporary:
+                    root = Path(temporary)
+                    environment = self.prepare_host(root)
+                    run_directory = Path(environment["RUN_DIRECTORY"])
+                    result = subprocess.run(
+                        ["bash", str(CORE_SCRIPT), "run-retained"],
+                        cwd=root,
+                        env={
+                            **environment,
+                            "GITHUB_ACTIONS": github_actions,
+                            "SUITE_STATUS": "2",
+                        },
+                        capture_output=True,
+                        text=True,
+                        timeout=10,
+                    )
+                    commands = run_directory / "docker.commands"
+                    retained = run_directory / "output/retained-container.log"
+                    if github_actions == "true":
+                        self.assertEqual(result.returncode, 1)
+                        self.assertIn("manual local diagnostics only", result.stderr)
+                        self.assertFalse(commands.exists())
+                        self.assertFalse(retained.exists())
+                    else:
+                        self.assertEqual(result.returncode, 2, result.stderr)
+                        self.assertIn(
+                            "stop --time 10 owned-container", commands.read_text()
+                        )
+                        self.assertNotIn("rm owned-container", commands.read_text())
+                        self.assertEqual(
+                            retained.read_text().strip(), "owned-container"
+                        )
 
     def test_cleanup_recheck_removes_only_current_run_container(self):
         for container_id, valid in (("a" * 64, True), ("invalid-id", False)):

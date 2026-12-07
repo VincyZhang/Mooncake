@@ -14,6 +14,17 @@ these runners. Destroy/reimage the runner after each job. Docker access is
 host administration capability: container flags are not a substitute for this
 runner isolation.
 
+For a manual replay on an isolated, non-CI B60 machine, prepare the same
+`xpu-tested-source` checkout, verified `RUN_DIRECTORY/bundle`, and environment
+as the CI core step (use a unique local `GITHUB_RUN_ID` and
+`GITHUB_RUN_ATTEMPT`). Run `bash xpu-control/scripts/xpu/run_core.sh run-retained`
+from `GITHUB_WORKSPACE` as a non-root operator. It stops the native core
+container but keeps its filesystem and writes its ID to
+`$RUN_DIRECTORY/output/retained-container.log`, even if the tests fail.
+Use `docker inspect` or `docker cp` with that ID and remove the container
+with `docker rm` when done. Keep `RUN_DIRECTORY` and the mounted checkouts
+until diagnosis is complete. GitHub Actions does not accept this mode.
+
 Each eight-GPU host runs four runners, each owning a fixed, non-overlapping
 pair. GitHub runs one job at a time per runner; no additional allocation lock
 or lock-directory configuration is needed. No other workload may use those

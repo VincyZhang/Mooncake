@@ -1168,16 +1168,32 @@ class XpuSyclBackend {
             try {
                 q = makeQueue(proto->get_context(), proto->get_device(),
                               proto_errors);
+            } catch (const std::exception &error) {
+                LOG(WARNING) << "XPU copy queue creation failed on device "
+                             << device_index << ": " << error.what();
             } catch (...) {
                 // No new queue: run this copy on the device's shared queue,
                 // as all copies did before they had queues of their own.
+                LOG(WARNING) << "XPU copy queue creation failed on device "
+                             << device_index << ": unknown exception";
             }
         }
         try {
-            (q ? *q : *proto).memcpy(dst, src, len).wait();
+            (q ? *q : *proto).memcpy(dst, src, len).wait_and_throw();
+        } catch (const sycl::exception &error) {
+            LOG(ERROR) << "XPU " << (to_host ? "D2H" : "H2D") << " copy of "
+                       << len << " bytes on device " << device_index << ": "
+                       << error.what() << " (" << error.code() << ")";
+            return 1;
+        } catch (const std::exception &error) {
+            LOG(ERROR) << "XPU " << (to_host ? "D2H" : "H2D") << " copy of "
+                       << len << " bytes on device " << device_index << ": "
+                       << error.what();
+            return 1;
         } catch (...) {
-            // Callers expect a status, not an exception. A queue that saw an
-            // error does not go back to the idle list.
+            LOG(ERROR) << "XPU " << (to_host ? "D2H" : "H2D") << " copy of "
+                       << len << " bytes on device " << device_index
+                       << ": unknown exception";
             return 1;
         }
         // The shared queue is still used by copyD2D() and the other
