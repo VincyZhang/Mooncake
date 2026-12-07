@@ -15,11 +15,11 @@ orphan: true
 
 | 方案 | 配置与执行方式 | 优势 | 代价与限制 |
 |---|---|---|---|
-| **Proposal 1：固定 runner，按需扩容** | 首期两个双卡 runner，每个独占两张同机 B60，最多两个 job 并行。后期增设四卡或单卡runner，实现不同需求，总共八卡 | 接近现有 ROCm 等固定硬件分配方式，接入和维护成本低 | 单卡阶段仍占双卡配额；两个 runner 都忙时仍需排队。后续根据排队时间、测试耗时及需求增加单卡、双卡或更大 runner，并配置对应 label |
+| **Proposal 1：固定 runner，按需扩容** | 首期两个双卡 runner，每个独占两张同机 B50，最多两个 job 并行。后期增设四卡或单卡runner，实现不同需求，总共八卡 | 接近现有 ROCm 等固定硬件分配方式，接入和维护成本低 | 单卡阶段仍占双卡配额；两个 runner 都忙时仍需排队。后续根据排队时间、测试耗时及需求增加单卡、双卡或更大 runner，并配置对应 label |
 | **Proposal 2：Kubernetes 动态分配** | GitHub Actions 通过 `kubectl` 提交 Kubernetes Job，由 scheduler 与 Intel GPU device plugin 按请求分配设备 | 减少固定配额闲置，通过独占分配避免 job 重复占用同一卡；后续增加四卡及以上测试可自动支持，无需规划 | 与 Mooncake 当前主流固定 runner / profile 方式不同；需维护集群、GPU 插件、权限、镜像、结果回传和取消清理，且需验证 IPC/P2P、io_uring 及模型存储兼容性 |
 
 - Proposal 1 的两个 runner 必须使用互不重叠的设备集合；同机部署还需隔离进程、端口和临时目录。资源锁按 runner / 设备集合设置，不能用一个全局锁把两个 runner 串行化。
-- Proposal 2 中，`kubectl` 只是提交入口，实际调度由 Kubernetes 完成；需验证 B60 插件的资源计数与隔离，并确保测试只访问获分配设备，不在同一设备集合上混跑固定 runner 任务。
+- Proposal 2 中，`kubectl` 只是提交入口，实际调度由 Kubernetes 完成；需验证 B50 插件的资源计数与隔离，并确保测试只访问获分配设备，不在同一设备集合上混跑固定 runner 任务。
 - **动态分配不等于无需排队**：资源不足或同节点没有两张空闲卡时仍会 Pending。若要减少双卡任务被单卡任务挤占，仍需预留容量或规划队列/优先级；若要求不抢占运行中任务，应禁用抢占策略。
 
 

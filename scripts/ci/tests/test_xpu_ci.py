@@ -375,10 +375,10 @@ class WorkflowTest(unittest.TestCase):
         for name in (
             "Download exact build artifact",
             "Check out test source",
-            "Execute isolated two-B60 core",
+            "Execute isolated two-B50 core",
         ):
             self.assertEqual(steps[name]["if"], "${{ !inputs.device_only }}")
-        device_step = steps["Verify two B60 devices without a wheel"]
+        device_step = steps["Verify two B50 devices without a wheel"]
         self.assertEqual(device_step["if"], "${{ inputs.device_only }}")
         self.assertEqual(
             device_step["run"].strip(),
@@ -1191,11 +1191,12 @@ class ReportTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary)
             for count, name, total, valid in (
-                (0, "Intel Arc Pro B60", 2080, False),
-                (1, "Intel Arc Pro B60", 2080, False),
+                (0, "Intel(R) Arc(TM) Pro B50 Graphics", 2080, False),
+                (1, "Intel(R) Arc(TM) Pro B50 Graphics", 2080, False),
                 (2, "CPU fallback", 2080, False),
-                (2, "Intel Arc Pro B60", 0, False),
-                (2, "Intel Arc Pro B60", 2080, True),
+                (2, "Intel Arc Pro B60", 2080, False),
+                (2, "Intel(R) Arc(TM) Pro B50 Graphics", 0, False),
+                (2, "Intel(R) Arc(TM) Pro B50 Graphics", 2080, True),
             ):
                 tensor = unittest.mock.MagicMock()
                 tensor.__add__.return_value.sum.return_value.cpu.return_value = total
@@ -1205,7 +1206,7 @@ class ReportTest(unittest.TestCase):
                         is_available=lambda: count > 0,
                         device_count=lambda: count,
                         get_device_properties=lambda index: SimpleNamespace(
-                            name=name, total_memory=24 << 30
+                            name=name, total_memory=16 << 30
                         ),
                         synchronize=lambda index: None,
                     ),
@@ -1403,7 +1404,7 @@ class ShellLifecycleTest(unittest.TestCase):
             hardware_step("Download exact build artifact"),
         )
         for name, command in (
-            ("Execute isolated two-B60 core", "run"),
+            ("Execute isolated two-B50 core", "run"),
             ("Recheck current-run container cleanup", "cleanup"),
         ):
             self.assertEqual(
@@ -1413,7 +1414,7 @@ class ShellLifecycleTest(unittest.TestCase):
         core_step = next(
             step
             for step in INTEGRATION["jobs"]["core"]["steps"]
-            if step.get("name") == "Execute isolated two-B60 core"
+            if step.get("name") == "Execute isolated two-B50 core"
         )
         self.assertEqual(
             core_step["env"]["RUN_MODEL_TESTS"], "${{ inputs.run_model_tests }}"
@@ -1874,41 +1875,22 @@ esac
                     )
                     self.assertEqual(report["suite_status"], suite_status)
 
-    def test_retained_run_stops_without_removing_container_only_outside_ci(self):
-        for github_actions in ("true", "false"):
-            with self.subTest(github_actions=github_actions):
-                with tempfile.TemporaryDirectory() as temporary:
-                    root = Path(temporary)
-                    environment = self.prepare_host(root)
-                    run_directory = Path(environment["RUN_DIRECTORY"])
-                    result = subprocess.run(
-                        ["bash", str(CORE_SCRIPT), "run-retained"],
-                        cwd=root,
-                        env={
-                            **environment,
-                            "GITHUB_ACTIONS": github_actions,
-                            "SUITE_STATUS": "2",
-                        },
-                        capture_output=True,
-                        text=True,
-                        timeout=10,
-                    )
-                    commands = run_directory / "docker.commands"
-                    retained = run_directory / "output/retained-container.log"
-                    if github_actions == "true":
-                        self.assertEqual(result.returncode, 1)
-                        self.assertIn("manual local diagnostics only", result.stderr)
-                        self.assertFalse(commands.exists())
-                        self.assertFalse(retained.exists())
-                    else:
-                        self.assertEqual(result.returncode, 2, result.stderr)
-                        self.assertIn(
-                            "stop --time 10 owned-container", commands.read_text()
-                        )
-                        self.assertNotIn("rm owned-container", commands.read_text())
-                        self.assertEqual(
-                            retained.read_text().strip(), "owned-container"
-                        )
+    def test_retained_run_is_rejected_before_docker(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            environment = self.prepare_host(root)
+            result = subprocess.run(
+                ["bash", str(CORE_SCRIPT), "run-retained"],
+                cwd=root,
+                env=environment,
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("{run|device|cleanup}", result.stderr)
+            commands = Path(environment["RUN_DIRECTORY"]) / "docker.commands"
+            self.assertFalse(commands.exists())
 
     def test_cleanup_recheck_removes_only_current_run_container(self):
         for container_id, valid in (("a" * 64, True), ("invalid-id", False)):

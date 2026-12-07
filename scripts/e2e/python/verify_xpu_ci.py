@@ -491,7 +491,7 @@ def preflight(output: Path) -> None:
         name = device["name"]
         print(f"Checking xpu:{index} ({name})", flush=True)
         try:
-            require("B60" in name, f"Expected B60, found {name}")
+            require("B50" in name, f"Expected B50, found {name}")
             tensor = torch.arange(64, device=f"xpu:{index}")
             require(int((tensor + 1).sum().cpu()) == 2080, "Unexpected XPU result")
             torch.xpu.synchronize(index)

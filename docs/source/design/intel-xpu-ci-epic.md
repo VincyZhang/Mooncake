@@ -14,7 +14,7 @@ file I/O, and native EP implementations already exist. The early dependencies
 in [the XPU roadmap](https://github.com/kvcache-ai/Mooncake/issues/4031) are
 therefore not prerequisites for starting CI.
 
-Initial hardware is Intel B60 with 24 GB of memory per GPU. This plan covers
+Initial hardware is Intel Arc Pro B50 with 16 GB of memory per GPU. This plan covers
 single-node operation, TCP host staging, local device copies, IPC/P2P, Store,
 and native EP. No RDMA hardware is available: direct RDMA and cross-node
 coverage are explicitly out of scope. XPU GDS also remains outside the default
@@ -175,7 +175,7 @@ scenarios once per day when hardware coverage is enabled.
 
 The hosted builder uses pinned oneAPI tooling, `icx`/`icpx`, `USE_XPU=ON`,
 `USE_TENT=ON`, `USE_CUDA=OFF`, and `WITH_STORE_RUST=OFF`. Include native EP
-build coverage with an explicit B60-compatible AOT target, and cover the
+build coverage with an explicit B50-compatible AOT target, and cover the
 EP-only configuration separately. Match the SYCL runtime ABI to the selected
 PyTorch XPU runtime. Start the PR wheel matrix with Python 3.10 and 3.12.
 
@@ -198,7 +198,7 @@ cancel or select unrelated accelerator suites.
 
 ### Proposal 1: fixed runners with demand-driven expansion (recommended initially)
 
-Start with two two-GPU runners: four B60 GPUs in total, each with 24 GB.
+Start with two two-GPU runners: four B50 GPUs in total, each with 16 GB.
 Use either one four-GPU host with two isolated, non-overlapping device sets,
 or two two-GPU hosts. Each pair must be on the same host. Core and application
 jobs share the pool; each job reserves a full pair and runs its phases
@@ -206,7 +206,7 @@ sequentially. Up to two hardware jobs can run concurrently. No separate
 single-GPU pool is required initially.
 
 Runner labels can include `self-hosted`, `Linux`, `X64`, `intel`, `xpu`,
-`b60`, and `xpu-2gpu`. The last label is an explicit capability contract, not
+`b50`, and `xpu-2gpu`. The last label is an explicit capability contract, not
 automatic device detection or reservation; preflight must verify both GPUs.
 Do not register overlapping runners on the same devices.
 
@@ -231,18 +231,18 @@ Add single-GPU, two-GPU, or larger runners with matching capability labels
 as measured queue times, execution times, and new suites justify them.
 Both runners being busy still causes queueing. Define exhaustive,
 non-overlapping case groups before introducing a separate fast single-GPU
-suite. There is no measured B60 runtime baseline yet.
+suite. There is no measured B50 runtime baseline yet.
 
 ### Proposal 2: dynamic allocation through Kubernetes
 
 GitHub Actions submits Kubernetes Jobs through `kubectl`; the Kubernetes
 scheduler and Intel GPU device plugin allocate the requested devices.
-`kubectl` is a submission client, not the scheduler. The same four B60 GPUs
+`kubectl` is a submission client, not the scheduler. The same four B50 GPUs
 can be an initial capacity baseline for comparison with Proposal 1.
 
 An independent single-GPU job can request one GPU. The mixed core suite still
 requests two GPUs as a whole; PD also requires two GPUs on the same node.
-Validate the plugin's resource-counting model and B60 isolation before treating
+Validate the plugin's resource-counting model and B50 isolation before treating
 a resource unit as one physical GPU. Tests must access only their allocated
 devices, and fixed runners must not concurrently use the same device sets.
 

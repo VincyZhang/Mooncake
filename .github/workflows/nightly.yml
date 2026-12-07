@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       device_only:
-        description: Verify the two B60 devices without building a wheel or running model tests
+        description: Verify the two B50 devices without building a wheel or running model tests
         type: boolean
         default: false
 

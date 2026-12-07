@@ -6,7 +6,7 @@ orphan: true
 
 - **Status:** Draft for discussion; not implemented.
 - **Date:** October 28, 2026.
-- **Hardware:** Intel B60, 24 GB of device memory per GPU.
+- **Hardware:** Intel Arc Pro B50, 16 GB of device memory per GPU.
 - **Source:** [Updated Chinese proposal](intel-xpu-ci-summary-zh.md).
 - **Assessment baseline:** Mooncake `main@e648c15f`.
 
@@ -63,15 +63,15 @@ C++ and Python identify implementation languages, not test levels. Store roundtr
 
 ### Proposal 1: Fixed Runners
 
-- **Capacity:** start with two two-GPU runners (four B60s total); expand toward eight GPUs with single-, dual-, or four-GPU runners as demand grows.
+- **Capacity:** start with two two-GPU runners (four B50s total); expand toward eight GPUs with single-, dual-, or four-GPU runners as demand grows.
 - **Execution:** each job owns a full runner and runs its phases sequentially. The initial pool supports two concurrent jobs; each pair is on the same host, with non-overlapping devices and per-runner isolation/locking.
 - **Trade-off:** close to Mooncake's existing approach and simpler to operate, but single-GPU phases leave capacity idle and busy runners still cause queueing.
 
 ### Proposal 2: Kubernetes Allocation
 
-- **Capacity:** an eight-B60 pool. Actions submits Jobs through `kubectl`; the Kubernetes scheduler and Intel GPU device plugin allocate devices.
+- **Capacity:** an eight-B50 pool. Actions submits Jobs through `kubectl`; the Kubernetes scheduler and Intel GPU device plugin allocate devices.
 - **Execution:** core and PD request two same-node GPUs; independent single-GPU jobs request one. The combined nightly application job reserves two GPUs throughout.
-- **Trade-off:** flexible allocation reduces fixed-slot waste but adds cluster, permissions, result handoff, and cleanup management. Validate B60 isolation, IPC/P2P, io_uring, and model storage; larger jobs still require suitable node topology and validated tests.
+- **Trade-off:** flexible allocation reduces fixed-slot waste but adds cluster, permissions, result handoff, and cleanup management. Validate B50 isolation, IPC/P2P, io_uring, and model storage; larger jobs still require suitable node topology and validated tests.
 - **Scheduling:** exclusive allocation prevents overlapping device ownership, not queueing. Capacity reservations or queue policies may still be needed to protect dual-GPU availability; disable preemption if running jobs must not be displaced.
 
 
@@ -96,13 +96,13 @@ Builds do not reserve GPUs. Hardware jobs consume matching artifacts for the sel
 
 ## Correctness and Acceptance Criteria
 
-- Verify actual B60 device identity/count and GPU execution; CPU fallback does not count as XPU coverage.
+- Verify actual B50 device identity/count and GPU execution; CPU fallback does not count as XPU coverage.
 - Explicitly exclude direct RDMA cases. Force TCP and prevent IPC shortcuts when testing TCP staging.
 - Require the selected test identities/counts and reject unexpected skips, missing tests, and zero-test runs.
 - Bind results to the tested SHA and record artifact hashes and runtime/image versions. Do not silently substitute another artifact.
 - Propagate test failures, cancellations, and missing required results to the CI gate; retain logs and test reports even on failure.
 - Isolate execution of PR code, clean up only the current job's resources, and verify resource release before reuse.
-- Measure B60 memory use, execution time, and queue time during rollout. Now no claim measured runtime or concurrency guarantees.
+- Measure B50 memory use, execution time, and queue time during rollout. Now no claim measured runtime or concurrency guarantees.
 
 ## Rollout
 

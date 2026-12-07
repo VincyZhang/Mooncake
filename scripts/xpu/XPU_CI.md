@@ -1,7 +1,7 @@
 # XPU CI
 
 The hosted build creates a CPython 3.12 wheel and matching native tests on CPU
-runners. The hardware job consumes that exact artifact on a fixed two-B60
+runners. The hardware job consumes that exact artifact on a fixed two-B50
 allocation. It does not build while holding GPUs, use models, publish wheels,
 or run nightly hardware/application tests.
 
@@ -14,16 +14,13 @@ these runners. Destroy/reimage the runner after each job. Docker access is
 host administration capability: container flags are not a substitute for this
 runner isolation.
 
-For a manual replay on an isolated, non-CI B60 machine, prepare the same
+For a manual replay on an isolated, non-CI B50 machine, prepare the same
 `xpu-tested-source` checkout, verified `RUN_DIRECTORY/bundle`, and environment
 as the CI core step (use a unique local `GITHUB_RUN_ID` and
-`GITHUB_RUN_ATTEMPT`). Run `bash xpu-control/scripts/xpu/run_core.sh run-retained`
-from `GITHUB_WORKSPACE` as a non-root operator. It stops the native core
-container but keeps its filesystem and writes its ID to
-`$RUN_DIRECTORY/output/retained-container.log`, even if the tests fail.
-Use `docker inspect` or `docker cp` with that ID and remove the container
-with `docker rm` when done. Keep `RUN_DIRECTORY` and the mounted checkouts
-until diagnosis is complete. GitHub Actions does not accept this mode.
+`GITHUB_RUN_ATTEMPT`). Run `bash xpu-control/scripts/xpu/run_core.sh run`
+from `GITHUB_WORKSPACE` as a non-root operator. The script stops and removes
+the container on exit, including on test failure. Logs and reports remain in
+`$RUN_DIRECTORY/output`.
 
 Each eight-GPU host runs four runners, each owning a fixed, non-overlapping
 pair. GitHub runs one job at a time per runner; no additional allocation lock
@@ -40,7 +37,7 @@ ZE_AFFINITY_MASK=0,1
 For example, the four masks can be `0,1`, `2,3`, `4,5`, and `6,7`, using the
 host's Level Zero whole-device ordinals. All render nodes are passed into the
 container to preserve device enumeration; the mask selects the assigned pair.
-Preflight requires exactly two visible B60s and real GPU arithmetic.
+Preflight requires exactly two visible B50s and real GPU arithmetic.
 **The mask is not a security boundary:** this setup trusts the fixed runner
 allocation and test code not to use other devices. It is not suitable for
 untrusted multi-tenant code. No privileged mode, host network/PID/IPC namespace,
@@ -158,7 +155,7 @@ python3 -m unittest scripts.ci.tests.test_xpu_ci -v
 ```
 
 XPU CI regressions share one test module and common workflow/module loaders;
-they validate packaging and orchestration contracts, not actual B60 behavior.
+they validate packaging and orchestration contracts, not actual B50 behavior.
 XPU XML report validation lives in `scripts/e2e/python/verify_xpu_ci.py`.
 Both the hosted XPU tests and hardware suites require GoogleTest's explicit
 `run`/`completed` status and reject skipped cases. Hardware suites additionally

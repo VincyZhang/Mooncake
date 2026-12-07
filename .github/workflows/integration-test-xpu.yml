@@ -80,7 +80,7 @@ jobs:
           path: xpu-tested-source
           persist-credentials: false
 
-      - name: Execute isolated two-B60 core
+      - name: Execute isolated two-B50 core
         if: ${{ !inputs.device_only }}
         timeout-minutes: 230
         shell: bash
@@ -91,7 +91,7 @@ jobs:
         run: |
           bash xpu-control/scripts/xpu/run_core.sh run
 
-      - name: Verify two B60 devices without a wheel
+      - name: Verify two B50 devices without a wheel
         if: ${{ inputs.device_only }}
         timeout-minutes: 20
         shell: bash
