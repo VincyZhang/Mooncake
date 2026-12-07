@@ -324,16 +324,51 @@ class WorkflowTest(unittest.TestCase):
                 timeout=5,
             ).returncode
             self.assertEqual(status == 0, passes, (selected, result))
-        nightly = yaml.safe_load((ROOT / ".github/workflows/nightly.yml").read_text())[
-            "jobs"
-        ]
-        self.assertEqual(set(nightly), {"xpu-device-check"})
+        workflow = yaml.safe_load((ROOT / ".github/workflows/nightly.yml").read_text())
+        dispatch = workflow[True]["workflow_dispatch"]["inputs"]["device_only"]
+        self.assertIs(dispatch["default"], False)
+        self.assertEqual(dispatch["type"], "boolean")
+        nightly = workflow["jobs"]
+        self.assertEqual(
+            set(nightly),
+            {
+                "xpu-device-check",
+                "version-stamp",
+                "build-wheel-xpu",
+                "xpu-integration-test",
+            },
+        )
         job = nightly["xpu-device-check"]
+        self.assertEqual(job["if"], "${{ inputs.device_only }}")
         self.assertNotIn("needs", job)
         self.assertEqual(job["uses"], "./.github/workflows/integration-test-xpu.yml")
         self.assertEqual(
             job["with"], {"checkout_sha": "${{ github.sha }}", "device_only": True}
         )
+        self.assertEqual(nightly["version-stamp"]["if"], "${{ !inputs.device_only }}")
+        build = nightly["build-wheel-xpu"]
+        self.assertEqual(build["needs"], "version-stamp")
+        self.assertEqual(build["uses"], "./.github/workflows/ci_xpu.yml")
+        self.assertEqual(
+            build["with"]["version_override"],
+            "${{ needs.version-stamp.outputs.nightly_version }}",
+        )
+        integration = nightly["xpu-integration-test"]
+        self.assertEqual(integration["needs"], "build-wheel-xpu")
+        self.assertEqual(integration["uses"], job["uses"])
+        self.assertEqual(integration["with"]["checkout_sha"], "${{ github.sha }}")
+        self.assertIs(integration["with"]["run_model_tests"], True)
+        self.assertNotIn("device_only", integration["with"])
+        for name in (
+            "source_sha",
+            "artifact_id",
+            "artifact_digest",
+            "artifact_attempt",
+        ):
+            self.assertEqual(
+                integration["with"][name],
+                f"${{{{ needs.build-wheel-xpu.outputs.{name} }}}}",
+            )
         steps = {
             step.get("name"): step for step in INTEGRATION["jobs"]["core"]["steps"]
         }
@@ -1152,7 +1187,7 @@ class ReportTest(unittest.TestCase):
                 tensor = unittest.mock.MagicMock()
                 tensor.__add__.return_value.sum.return_value.cpu.return_value = total
                 torch = SimpleNamespace(
-                    __version__="2.13.0+xpu",
+                    __version__="2.15.0+xpu",
                     xpu=SimpleNamespace(
                         is_available=lambda: count > 0,
                         device_count=lambda: count,
@@ -1180,7 +1215,8 @@ class ReportTest(unittest.TestCase):
                         {
                             "ONEAPI_DEVICE_SELECTOR": "level_zero:gpu",
                             "ZE_AFFINITY_MASK": "0,1",
-                            "XPU_IMAGE": "image",
+                            "XPU_IMAGE": "intel/pytorch:xpu-2.15.0-ubuntu24.04-20261105@sha256:"
+                            + "b" * 64,
                             "XPU_SOURCE_SHA": "a" * 40,
                         },
                     ),
@@ -1188,6 +1224,11 @@ class ReportTest(unittest.TestCase):
                 ):
                     if valid:
                         VERIFY.preflight(output)
+                        torch.__version__ = "2.13.0+xpu"
+                        with self.assertRaisesRegex(
+                            RuntimeError, r"expected 2\.15\.0, got 2\.13\.0\+xpu"
+                        ):
+                            VERIFY.preflight(output)
                     else:
                         with self.assertRaises(RuntimeError):
                             VERIFY.preflight(output)
