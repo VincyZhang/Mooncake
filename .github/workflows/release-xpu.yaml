@@ -30,6 +30,7 @@ jobs:
       contents: read
 
     strategy:
+      fail-fast: false
       max-parallel: 2
       matrix:
         python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
@@ -247,7 +248,13 @@ jobs:
   # can be added later once a Trusted Publisher is configured for
   # `mooncake-transfer-engine-xpu`).
   publish-github-release:
-    if: ${{ github.event_name == 'workflow_dispatch' || !contains(github.ref_name, '-') }}
+    # Publish artifacts from passing builds without masking matrix failures.
+    if: >-
+      ${{
+        !cancelled() &&
+        (needs.build.result == 'success' || needs.build.result == 'failure') &&
+        (github.event_name == 'workflow_dispatch' || !contains(github.ref_name, '-'))
+      }}
     needs: build
     runs-on: ubuntu-24.04
 
@@ -262,9 +269,16 @@ jobs:
           pattern: mooncake-wheel-xpu-*
 
       - name: Prepare wheels for release
+        shell: bash
         run: |
+          shopt -s nullglob
+          wheels=(mooncake-wheel/dist-all/mooncake-wheel-xpu-*/*.whl)
+          if (( ${#wheels[@]} == 0 )); then
+            echo "::error::No XPU wheels passed the build and smoke test; nothing to publish."
+            exit 1
+          fi
           mkdir -p mooncake-wheel/dist-release
-          find mooncake-wheel/dist-all -name "*.whl" -exec cp {} mooncake-wheel/dist-release/ \;
+          cp -- "${wheels[@]}" mooncake-wheel/dist-release/
           ls -la mooncake-wheel/dist-release/
 
       - name: Upload wheels to GitHub Release
